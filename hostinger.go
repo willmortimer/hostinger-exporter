@@ -34,7 +34,6 @@ type VMInfo struct {
 	Hostname string `json:"hostname"`
 	Plan     string `json:"plan"`
 	OS       string `json:"os"` // Derived from template.name
-	IP       string `json:"ip"` // Derived from ipv4[0].address
 }
 
 // MetricPoint represents a single consolidated data point for the exporter
@@ -49,44 +48,20 @@ type MetricPoint struct {
 }
 
 // getMetrics handles caching and API fetching
-func (c *HostingerCollector) getMetrics(statusCodeOut *int) (*MetricPoint, error) {
-	c.cacheMu.Lock()
-	now := time.Now()
-	// Check cache TTL
-	if c.cache != nil && now.Sub(c.cacheAt) < c.cfg.CacheTTL {
-		c.cacheMu.Unlock()
-		// If cached, we assume last status was 200 (or we don't know, but 200 is fair for "serving data")
-		// Actually, let's leave statusCodeOut as 0 or set to 200 if we want to signal "data is good".
-		// But this metric is "Last API Status Code". If we use cache, we didn't call API.
-		// So maybe we shouldn't emit it? Or emit the *last* one stored?
-		// Simpler: fetchMetricsFromAPI returns it. If we use cache, we don't have a new code.
-		// Let's return 0 or maybe -1 to indicate "cached"?
-		// Prometheus gauges shouldn't flicker.
-		// Let's store the last status code in the struct too?
-		// For now, let's just return 0 if cached (no request made).
-		return c.cache, nil
-	}
-	c.cacheMu.Unlock()
-
-	// Cache expired or empty, fetch fresh data
-	resp, code, err := c.fetchMetricsFromAPI(now)
-	if statusCodeOut != nil {
-		*statusCodeOut = code
-	}
-	if err != nil {
-		return nil, err
-	}
-
+func (c *HostingerCollector) getMetrics() (*MetricPoint, error) {
 	c.cacheMu.Lock()
 	defer c.cacheMu.Unlock()
 
-	// Double-check: if another goroutine updated the cache while we were fetching,
-	// and that cache is fresher or valid, we might want to use it.
-	// But since we just fetched *latest* data based on 'now', our data is likely
-	// as good or better. However, to strictly avoid overwriting a newer fetch
-	// if we raced:
-	if c.cache != nil && c.cacheAt.After(now) {
+	now := time.Now()
+	// Check cache TTL
+	if c.cache != nil && now.Sub(c.cacheAt) < c.cfg.CacheTTL {
 		return c.cache, nil
+	}
+
+	// Cache expired or empty, fetch fresh data
+	resp, err := c.fetchMetricsFromAPI(now)
+	if err != nil {
+		return nil, err
 	}
 
 	// Transform column-based API response into a single latest row
@@ -99,7 +74,7 @@ func (c *HostingerCollector) getMetrics(statusCodeOut *int) (*MetricPoint, error
 	return point, nil
 }
 
-func (c *HostingerCollector) fetchMetricsFromAPI(now time.Time) (*MetricsResponse, int, error) {
+func (c *HostingerCollector) fetchMetricsFromAPI(now time.Time) (*MetricsResponse, error) {
 	from := now.Add(-c.cfg.TimeWindow)
 	url := fmt.Sprintf("%s/virtual-machines/%s/metrics?date_from=%s&date_to=%s",
 		c.cfg.BaseURL,
@@ -110,7 +85,7 @@ func (c *HostingerCollector) fetchMetricsFromAPI(now time.Time) (*MetricsRespons
 
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 
 	req.Header.Set("Authorization", "Bearer "+c.cfg.APIToken)
@@ -124,23 +99,20 @@ func (c *HostingerCollector) fetchMetricsFromAPI(now time.Time) (*MetricsRespons
 	c.scrapeDuration.Set(duration)
 
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer resp.Body.Close()
 
-	// Update request counter
-	c.apiRequestsTotal.WithLabelValues(strconv.Itoa(resp.StatusCode), "metrics").Inc()
-
 	if resp.StatusCode >= 300 {
-		return nil, resp.StatusCode, fmt.Errorf("Hostinger metrics HTTP %s", resp.Status)
+		return nil, fmt.Errorf("Hostinger metrics HTTP %s", resp.Status)
 	}
 
 	var m MetricsResponse
 	if err := json.NewDecoder(resp.Body).Decode(&m); err != nil {
-		return nil, resp.StatusCode, err
+		return nil, err
 	}
 
-	return &m, resp.StatusCode, nil
+	return &m, nil
 }
 
 // getVMInfo fetches static VM details (Memory, Disk totals)
@@ -175,27 +147,18 @@ func (c *HostingerCollector) getVMInfo() (*VMInfo, error) {
 	type Template struct {
 		Name string `json:"name"`
 	}
-	type IPAddress struct {
-		Address string `json:"address"`
-	}
 	var wrapper struct {
-		ID       int64       `json:"id"`
-		Memory   int64       `json:"memory"` // MB
-		Disk     int64       `json:"disk"`   // MB
-		CPUs     int64       `json:"cpus"`
-		Hostname string      `json:"hostname"`
-		Plan     string      `json:"plan"`
-		Template Template    `json:"template"`
-		IPv4     []IPAddress `json:"ipv4"`
+		ID       int64    `json:"id"`
+		Memory   int64    `json:"memory"` // MB
+		Disk     int64    `json:"disk"`   // MB
+		CPUs     int64    `json:"cpus"`
+		Hostname string   `json:"hostname"`
+		Plan     string   `json:"plan"`
+		Template Template `json:"template"`
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&wrapper); err != nil {
 		return nil, err
-	}
-
-	ip := "unknown"
-	if len(wrapper.IPv4) > 0 {
-		ip = wrapper.IPv4[0].Address
 	}
 
 	info := &VMInfo{
@@ -206,7 +169,6 @@ func (c *HostingerCollector) getVMInfo() (*VMInfo, error) {
 		Hostname: wrapper.Hostname,
 		Plan:     wrapper.Plan,
 		OS:       wrapper.Template.Name,
-		IP:       ip,
 	}
 
 	c.vmInfo = info
@@ -223,7 +185,11 @@ func (c *HostingerCollector) extractLatestPoint(resp *MetricsResponse, previous 
 		Timestamp: time.Now(), // Default to now if no data
 	}
 	if previous != nil {
+		// Initialize with previous known values (Sample-and-Hold)
 		*p = *previous
+		// Reset timestamp to current scrape (unless overwritten by new data) to ensure freshness?
+		// Actually, if we are holding, we are effectively saying "this is still the value".
+		// But let's let new timestamps override it if found.
 	} else {
 		// First run: ensure zeros
 		p.Timestamp = time.Now()
@@ -251,28 +217,48 @@ func (c *HostingerCollector) extractLatestPoint(resp *MetricsResponse, previous 
 
 	var ts int64
 
-	// Helper to update a field if new data exists
-	update := func(s *MetricSeries, field *float64, scale float64) {
-		val, t := getLatest(s)
-		if t > 0 {
-			*field = val / scale
-			if t > ts {
-				ts = t
-			}
+	if val, t := getLatest(resp.CPU); t > 0 {
+		p.CPUPercent = val
+		if t > ts {
+			ts = t
 		}
 	}
 
-	// Scale MB -> Bytes.
-	// val / scale => val / (1/1024/1024) = val * 1024 * 1024
-	mbToBytesScale := 1.0 / (1024.0 * 1024.0)
+	if val, t := getLatest(resp.RAM); t > 0 {
+		p.MemUsedBytes = val
+		if t > ts {
+			ts = t
+		}
+	}
 
-	update(resp.CPU, &p.CPUPercent, 1.0)
-	update(resp.RAM, &p.MemUsedBytes, mbToBytesScale)
-	update(resp.Disk, &p.DiskUsedBytes, mbToBytesScale)
-	update(resp.NetIn, &p.NetReceiveBytes, 1.0)
-	update(resp.NetOut, &p.NetTransmitBytes, 1.0)
-	// API says milliseconds, Prometheus wants seconds
-	update(resp.Uptime, &p.UptimeSeconds, 1000.0)
+	if val, t := getLatest(resp.Disk); t > 0 {
+		p.DiskUsedBytes = val
+		if t > ts {
+			ts = t
+		}
+	}
+
+	if val, t := getLatest(resp.NetIn); t > 0 {
+		p.NetReceiveBytes = val
+		if t > ts {
+			ts = t
+		}
+	}
+
+	if val, t := getLatest(resp.NetOut); t > 0 {
+		p.NetTransmitBytes = val
+		if t > ts {
+			ts = t
+		}
+	}
+
+	if val, t := getLatest(resp.Uptime); t > 0 {
+		// API says milliseconds, Prometheus wants seconds
+		p.UptimeSeconds = val / 1000.0
+		if t > ts {
+			ts = t
+		}
+	}
 
 	if ts > 0 {
 		p.Timestamp = time.Unix(ts, 0)
