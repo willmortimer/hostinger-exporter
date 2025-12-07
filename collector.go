@@ -28,7 +28,13 @@ type HostingerCollector struct {
 	scrapeDuration     prometheus.Gauge
 	scrapeDurationDesc *prometheus.Desc
 
-	// Info Metric
+	// API Observability
+	apiStatusCode         *prometheus.Desc
+	apiRequestsTotal      *prometheus.CounterVec
+	apiRequestsTotalDesc  *prometheus.Desc // For Describe
+	
+	// Exporter Meta
+	buildInfoDesc *prometheus.Desc
 	infoDesc *prometheus.Desc
 
 	cpuUsageDesc     *prometheus.Desc
@@ -49,6 +55,11 @@ func NewHostingerCollector(cfg Config) *HostingerCollector {
 		Help: "Duration of the last Hostinger API call in seconds.",
 	})
 
+	apiRequestsTotal := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "hostinger_vps_api_requests_total",
+		Help: "Total number of Hostinger API requests by status code.",
+	}, []string{"status_code", "endpoint"})
+
 	return &HostingerCollector{
 		cfg: cfg,
 		httpClient: &http.Client{
@@ -56,6 +67,19 @@ func NewHostingerCollector(cfg Config) *HostingerCollector {
 		},
 		scrapeDuration:     scrapeDuration,
 		scrapeDurationDesc: scrapeDuration.Desc(),
+		apiRequestsTotal:   apiRequestsTotal,
+		apiRequestsTotalDesc: apiRequestsTotal.WithLabelValues("200", "metrics").Desc(), // Approximate for Describe
+
+		apiStatusCode: prometheus.NewDesc(
+			"hostinger_vps_api_last_status_code",
+			"The HTTP status code of the last Hostinger API call.",
+			[]string{"endpoint"}, nil,
+		),
+		buildInfoDesc: prometheus.NewDesc(
+			"hostinger_vps_exporter_build_info",
+			"A metric with a constant '1' value labeled by version, revision, etc.",
+			[]string{"version", "go_version", "revision"}, nil,
+		),
 
 		upDesc: prometheus.NewDesc(
 			"hostinger_vps_exporter_up",
@@ -93,12 +117,12 @@ func NewHostingerCollector(cfg Config) *HostingerCollector {
 			labels, nil,
 		),
 		netRecvBytesDesc: prometheus.NewDesc(
-			"hostinger_vps_network_receive_bytes",
+			"hostinger_vps_network_receive_bytes_last30m",
 			"Network receive bytes reported by Hostinger API (value in last 30m window).",
 			labels, nil,
 		),
 		netSendBytesDesc: prometheus.NewDesc(
-			"hostinger_vps_network_transmit_bytes",
+			"hostinger_vps_network_transmit_bytes_last30m",
 			"Network transmit bytes reported by Hostinger API (value in last 30m window).",
 			labels, nil,
 		),
@@ -113,6 +137,9 @@ func NewHostingerCollector(cfg Config) *HostingerCollector {
 func (c *HostingerCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.upDesc
 	ch <- c.scrapeDurationDesc
+	ch <- c.apiStatusCode
+	c.apiRequestsTotal.Describe(ch)
+	ch <- c.buildInfoDesc
 	ch <- c.infoDesc
 	ch <- c.cpuUsageDesc
 	ch <- c.memUsedDesc
@@ -125,9 +152,6 @@ func (c *HostingerCollector) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (c *HostingerCollector) Collect(ch chan<- prometheus.Metric) {
-	// Emit scrape duration (updated during fetch)
-	ch <- c.scrapeDuration
-
 	// Fetch static VM info (Totals & Hostname)
 	// We fetch this first to get the hostname for labels
 	vmInfo, err := c.getVMInfo()
@@ -141,7 +165,20 @@ func (c *HostingerCollector) Collect(ch chan<- prometheus.Metric) {
 	lbls := []string{c.cfg.VMID, hostname}
 
 	// Fetch dynamic metrics
-	point, err := c.getMetrics()
+	lastStatusCode := 0
+	point, err := c.getMetrics(&lastStatusCode)
+	
+	// Emit API status code (metrics endpoint)
+	ch <- prometheus.MustNewConstMetric(
+		c.apiStatusCode,
+		prometheus.GaugeValue,
+		float64(lastStatusCode),
+		"/virtual-machines/{id}/metrics",
+	)
+
+	// Emit accumulated API request counters
+	c.apiRequestsTotal.Collect(ch)
+
 	if err != nil {
 		log.Printf("error scraping Hostinger metrics: %v", err)
 		ch <- prometheus.MustNewConstMetric(
@@ -150,6 +187,8 @@ func (c *HostingerCollector) Collect(ch chan<- prometheus.Metric) {
 			0,
 			lbls...,
 		)
+		// Emit scrape duration (updated during fetch, even if failed)
+		ch <- c.scrapeDuration
 		return
 	}
 
@@ -158,9 +197,10 @@ func (c *HostingerCollector) Collect(ch chan<- prometheus.Metric) {
 		ch <- prometheus.MustNewConstMetric(
 			c.upDesc,
 			prometheus.GaugeValue,
-			1,
+			0,
 			lbls...,
 		)
+		ch <- c.scrapeDuration
 		return
 	}
 
@@ -188,15 +228,11 @@ func (c *HostingerCollector) Collect(ch chan<- prometheus.Metric) {
 
 		// Info Metric
 		// "vps_id", "hostname", "plan", "os", "ip"
-		// Note: IP is not currently in VMInfo struct, let's check if we can add it easily or just omit.
-		// The API response has "ipv4" which is an object or list. Let's skip IP for now to be safe and fast.
-		// Or stick to what we have: Plan and OS.
-		// Labels: vps_id, hostname, plan, os, ip (placeholder)
 		ch <- prometheus.MustNewConstMetric(
 			c.infoDesc,
 			prometheus.GaugeValue,
 			1,
-			c.cfg.VMID, hostname, vmInfo.Plan, vmInfo.OS, "unknown",
+			c.cfg.VMID, hostname, vmInfo.Plan, vmInfo.OS, vmInfo.IP,
 		)
 	}
 
@@ -243,5 +279,17 @@ func (c *HostingerCollector) Collect(ch chan<- prometheus.Metric) {
 		prometheus.GaugeValue,
 		point.UptimeSeconds,
 		lbls...,
+	)
+
+	// Emit scrape duration (updated during fetch)
+	ch <- c.scrapeDuration
+
+	// Emit build info
+	// TODO: inject these via ldflags
+	ch <- prometheus.MustNewConstMetric(
+		c.buildInfoDesc,
+		prometheus.GaugeValue,
+		1,
+		"0.1.0", "go1.21", "HEAD",
 	)
 }

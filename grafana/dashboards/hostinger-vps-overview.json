@@ -2,12 +2,15 @@
   "id": null,
   "uid": "hostinger-vps-overview",
   "title": "Hostinger VPS Overview",
-  "tags": ["hostinger", "vps"],
+  "tags": ["hostinger", "vps", "exporter"],
+  "editable": true,
+  "graphTooltip": 1,
   "timezone": "browser",
   "schemaVersion": 38,
-  "version": 6,
+  "version": 9,
   "refresh": "10s",
   "style": "dark",
+  "description": "Overview of Hostinger VPS health from Hostinger API metrics via custom Prometheus exporter. Some values (network) are window-averaged over 30m and not strict Prometheus counters.",
   "time": {
     "from": "now-6h",
     "to": "now"
@@ -37,15 +40,110 @@
       }
     ]
   },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
   "panels": [
     {
+      "id": 10,
+      "gridPos": { "h": 2, "w": 24, "x": 0, "y": 0 },
+      "type": "text",
+      "title": "",
+      "options": {
+        "mode": "markdown",
+        "content": "### Hostinger VPS Overview\nMetrics sourced from Hostinger API. Network rates are 30m averages. Scrape duration shows API latency."
+      }
+    },
+    {
+      "id": 11,
+      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 2 },
+      "type": "stat",
+      "title": "Overview",
+      "targets": [
+        {
+          "expr": "hostinger_vps_cpu_usage_ratio{hostname=~\"$hostname\"}",
+          "legendFormat": "CPU",
+          "refId": "A"
+        },
+        {
+          "expr": "hostinger_vps_memory_used_bytes{hostname=~\"$hostname\"} / hostinger_vps_memory_total_bytes{hostname=~\"$hostname\"}",
+          "legendFormat": "Memory",
+          "refId": "B"
+        },
+        {
+          "expr": "hostinger_vps_disk_used_bytes{hostname=~\"$hostname\"} / hostinger_vps_disk_total_bytes{hostname=~\"$hostname\"}",
+          "legendFormat": "Disk",
+          "refId": "C"
+        },
+        {
+          "expr": "hostinger_vps_uptime_seconds{hostname=~\"$hostname\"}",
+          "legendFormat": "Uptime",
+          "refId": "D"
+        },
+        {
+            "expr": "hostinger_vps_exporter_up{hostname=~\"$hostname\"}",
+            "legendFormat": "UP",
+            "refId": "E"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.8 },
+              { "color": "red", "value": 0.9 }
+            ]
+          }
+        },
+        "overrides": [
+            {
+                "matcher": { "id": "byFrameRefID", "options": "D" },
+                "properties": [
+                    { "id": "unit", "value": "dtduration" },
+                    { "id": "thresholds", "value": { "mode": "absolute", "steps": [{ "color": "orange", "value": null }, { "color": "green", "value": 300 }] } }
+                ]
+            },
+            {
+                "matcher": { "id": "byFrameRefID", "options": "E" },
+                "properties": [
+                    { "id": "unit", "value": "none" },
+                    { "id": "mappings", "value": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "OK", "color": "green" } } }] },
+                    { "id": "thresholds", "value": { "mode": "absolute", "steps": [] } }
+                ]
+            }
+        ]
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "values": true },
+        "orientation": "horizontal",
+        "textMode": "value_and_name"
+      }
+    },
+    {
       "id": 6,
-      "gridPos": { "h": 4, "w": 12, "x": 0, "y": 0 },
+      "gridPos": { "h": 4, "w": 12, "x": 0, "y": 6 },
       "type": "table",
       "title": "VPS Info",
       "targets": [
         {
-          "expr": "max by (hostname, plan, os, vps_id) (hostinger_vps_info{hostname=~\"$hostname\"})",
+          "expr": "hostinger_vps_info{hostname=~\"$hostname\"}",
           "format": "table",
           "instant": true,
           "refId": "A"
@@ -77,38 +175,58 @@
       }
     },
     {
-      "type": "state-timeline",
-      "title": "Status History",
-      "id": 7,
-      "gridPos": { "h": 4, "w": 12, "x": 12, "y": 0 },
+      "type": "timeseries",
+      "title": "Scrape Duration (s)",
+      "id": 12,
+      "gridPos": { "h": 4, "w": 12, "x": 12, "y": 6 },
       "targets": [
         {
-          "expr": "hostinger_vps_exporter_up{hostname=~\"$hostname\"}",
-          "legendFormat": "{{hostname}}",
+          "expr": "hostinger_vps_scrape_duration_seconds",
+          "legendFormat": "Duration",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": { "color": "red", "text": "DOWN" },
-                "1": { "color": "green", "text": "UP" }
-              }
-            }
-          ],
-          "min": 0,
-          "max": 1
+          "unit": "s",
+          "min": 0
         }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Capacity",
+      "id": 9,
+      "gridPos": { "h": 3, "w": 24, "x": 0, "y": 10 },
+      "targets": [
+        {
+          "expr": "max(hostinger_vps_memory_total_bytes{hostname=~\"$hostname\"}) by (hostname)",
+          "legendFormat": "Mem {{hostname}}",
+          "refId": "A"
+        },
+        {
+          "expr": "max(hostinger_vps_disk_total_bytes{hostname=~\"$hostname\"}) by (hostname)",
+          "legendFormat": "Disk {{hostname}}",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": { "mode": "fixed", "fixedColor": "blue" }
+        }
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "values": true },
+        "orientation": "horizontal",
+        "textMode": "value_and_name"
       }
     },
     {
       "type": "timeseries",
       "title": "CPU Usage (%)",
       "id": 1,
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
       "targets": [
         {
           "expr": "hostinger_vps_cpu_usage_ratio{hostname=~\"$hostname\"}",
@@ -135,36 +253,31 @@
     },
     {
       "type": "timeseries",
-      "title": "Memory Usage",
+      "title": "Memory Usage (%)",
       "id": 2,
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 },
       "targets": [
         {
-          "expr": "hostinger_vps_memory_used_bytes{hostname=~\"$hostname\"}",
-          "legendFormat": "Used {{hostname}}",
+          "expr": "hostinger_vps_memory_used_bytes{hostname=~\"$hostname\"} / hostinger_vps_memory_total_bytes{hostname=~\"$hostname\"}",
+          "legendFormat": "Usage {{hostname}}",
           "refId": "A"
-        },
-        {
-          "expr": "hostinger_vps_memory_total_bytes{hostname=~\"$hostname\"}",
-          "legendFormat": "Total {{hostname}}",
-          "refId": "B"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes",
-          "min": 0
-        },
-        "overrides": [
-          {
-            "matcher": { "id": "byFrameRefID", "options": "B" },
-            "properties": [
-              { "id": "color", "value": { "mode": "fixed", "fixedColor": "gray" } },
-              { "id": "custom.lineStyle", "value": { "dash": [10, 10] } },
-              { "id": "custom.fillOpacity", "value": 0 }
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "#EAB839", "value": 0.8 },
+              { "color": "red", "value": 0.9 }
             ]
           }
-        ]
+        },
+        "overrides": []
       },
       "options": {
         "legend": {
@@ -177,36 +290,31 @@
     },
     {
       "type": "timeseries",
-      "title": "Disk Usage",
+      "title": "Disk Usage (%)",
       "id": 3,
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 21 },
       "targets": [
         {
-          "expr": "hostinger_vps_disk_used_bytes{hostname=~\"$hostname\"}",
-          "legendFormat": "Used {{hostname}}",
+          "expr": "hostinger_vps_disk_used_bytes{hostname=~\"$hostname\"} / hostinger_vps_disk_total_bytes{hostname=~\"$hostname\"}",
+          "legendFormat": "Usage {{hostname}}",
           "refId": "A"
-        },
-        {
-          "expr": "hostinger_vps_disk_total_bytes{hostname=~\"$hostname\"}",
-          "legendFormat": "Total {{hostname}}",
-          "refId": "B"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes",
-          "min": 0
-        },
-        "overrides": [
-          {
-            "matcher": { "id": "byFrameRefID", "options": "B" },
-            "properties": [
-              { "id": "color", "value": { "mode": "fixed", "fixedColor": "gray" } },
-              { "id": "custom.lineStyle", "value": { "dash": [10, 10] } },
-              { "id": "custom.fillOpacity", "value": 0 }
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "#EAB839", "value": 0.8 },
+              { "color": "red", "value": 0.9 }
             ]
           }
-        ]
+        },
+        "overrides": []
       },
       "options": {
         "legend": {
@@ -219,17 +327,17 @@
     },
     {
       "type": "timeseries",
-      "title": "Network Usage (Approx. Rate over 30m)",
+      "title": "Network Throughput (approx B/s from last 30m)",
       "id": 4,
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 21 },
       "targets": [
         {
-          "expr": "hostinger_vps_network_receive_bytes{hostname=~\"$hostname\"} / 1800",
+          "expr": "hostinger_vps_network_receive_bytes_last30m{hostname=~\"$hostname\"} / 1800",
           "legendFormat": "In {{hostname}}",
           "refId": "A"
         },
         {
-          "expr": "hostinger_vps_network_transmit_bytes{hostname=~\"$hostname\"} / 1800",
+          "expr": "hostinger_vps_network_transmit_bytes_last30m{hostname=~\"$hostname\"} / 1800",
           "legendFormat": "Out {{hostname}}",
           "refId": "B"
         }
