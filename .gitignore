@@ -1,0 +1,15 @@
+# Binaries
+bin/
+main
+hostinger-vps-exporter
+
+# Env files
+.env
+
+# Logs
+*.log
+
+# OS specifics
+.DS_Store
+.vscode/
+

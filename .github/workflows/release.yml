@@ -1,0 +1,51 @@
+name: Release Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install mise
+        uses: jdx/mise-action@v2
+
+      - name: Setup Go (via mise)
+        run: mise install
+
+      - name: Run Tests
+        run: mise run test
+
+      - name: Build Binaries
+        run: |
+          mkdir -p dist
+          LDFLAGS="-X main.version=${{ github.ref_name }} -X main.commit=${{ github.sha }} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          
+          # Linux
+          GOOS=linux GOARCH=amd64 go build -ldflags "$LDFLAGS" -o dist/hostinger-vps-exporter-linux-amd64 .
+          GOOS=linux GOARCH=arm64 go build -ldflags "$LDFLAGS" -o dist/hostinger-vps-exporter-linux-arm64 .
+          # Darwin (macOS)
+          GOOS=darwin GOARCH=amd64 go build -ldflags "$LDFLAGS" -o dist/hostinger-vps-exporter-darwin-amd64 .
+          GOOS=darwin GOARCH=arm64 go build -ldflags "$LDFLAGS" -o dist/hostinger-vps-exporter-darwin-arm64 .
+          
+          # Checksums
+          cd dist
+          sha256sum * > checksums.txt
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*
+          draft: false
+          prerelease: false
+          generate_release_notes: true

@@ -1,0 +1,39 @@
+groups:
+  - name: hostinger_vps
+    rules:
+      - alert: HostingerVPSDown
+        expr: hostinger_vps_exporter_up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Hostinger VPS {{ $labels.hostname }} is unreachable via API"
+          description: "The exporter failed to fetch metrics for VPS {{ $labels.vps_id }} ({{ $labels.hostname }}) for more than 5 minutes."
+
+      - alert: HostingerVPSHighCPU
+        expr: hostinger_vps_cpu_usage_ratio > 0.9
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.hostname }}"
+          description: "CPU usage is above 90% for more than 15 minutes (current value: {{ $value | humanizePercentage }})."
+
+      - alert: HostingerVPSHighMemory
+        expr: hostinger_vps_memory_used_bytes / hostinger_vps_memory_total_bytes > 0.9
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High Memory usage on {{ $labels.hostname }}"
+          description: "Memory usage is above 90% for more than 15 minutes."
+
+      - alert: HostingerVPSHighDisk
+        expr: hostinger_vps_disk_used_bytes / hostinger_vps_disk_total_bytes > 0.9
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low Disk Space on {{ $labels.hostname }}"
+          description: "Disk usage is above 90% (current value: {{ $value | humanizePercentage }})."
+
