@@ -1,0 +1,12 @@
+# Add directories or file patterns to ignore during indexing (e.g. foo/ or *.csv)
+
+# Ignore secret environment files
+.env
+.env.local
+.env.development
+.env.test
+.env.production
+
+# Allow editing of example/template files
+!.env.example
+!.env.sample
