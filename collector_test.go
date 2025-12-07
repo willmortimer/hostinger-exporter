@@ -92,8 +92,12 @@ func TestCollect_HappyPath(t *testing.T) {
 	// 1 up
 	// 2 totals (mem, disk)
 	// 6 data metrics (cpu, mem, disk, net*2, uptime)
-	if count != 10 {
-		t.Errorf("Expected 10 metrics, got %d", count)
+	// 1 api_last_status_code
+	// 1 build_info
+	// 1 api_requests_total (counter)
+	// Total = 14
+	if count != 14 {
+		t.Errorf("Expected 14 metrics, got %d", count)
 	}
 }
 
@@ -192,7 +196,8 @@ func TestSampleAndHold(t *testing.T) {
 	c := NewHostingerCollector(cfg)
 
 	// First scrape
-	c.getMetrics()
+	var code int
+	c.getMetrics(&code)
 	if c.cache.CPUPercent != 50 {
 		t.Errorf("Expected CPU 50, got %f", c.cache.CPUPercent)
 	}
@@ -201,7 +206,7 @@ func TestSampleAndHold(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 
 	// Second scrape (empty response)
-	c.getMetrics()
+	c.getMetrics(&code)
 	// Should hold previous value 50
 	if c.cache.CPUPercent != 50 {
 		t.Errorf("Expected held CPU 50, got %f", c.cache.CPUPercent)
@@ -226,8 +231,8 @@ func TestErrorPath(t *testing.T) {
 		count++
 	}
 	// Expect 2 metrics: scrape_duration + up=0
-	// Totals won't be emitted because VM Info fetch also fails (500)
-	if count != 2 {
-		t.Errorf("Expected 2 metrics (duration + up=0), got %d", count)
+	// Plus api_last_status_code + api_requests_total = 4
+	if count != 4 {
+		t.Errorf("Expected 4 metrics (duration + up=0 + api stats), got %d", count)
 	}
 }

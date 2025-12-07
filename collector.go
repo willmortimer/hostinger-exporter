@@ -31,7 +31,6 @@ type HostingerCollector struct {
 	// API Observability
 	apiStatusCode         *prometheus.Desc
 	apiRequestsTotal      *prometheus.CounterVec
-	apiRequestsTotalDesc  *prometheus.Desc // For Describe
 	
 	// Exporter Meta
 	buildInfoDesc *prometheus.Desc
@@ -68,7 +67,6 @@ func NewHostingerCollector(cfg Config) *HostingerCollector {
 		scrapeDuration:     scrapeDuration,
 		scrapeDurationDesc: scrapeDuration.Desc(),
 		apiRequestsTotal:   apiRequestsTotal,
-		apiRequestsTotalDesc: apiRequestsTotal.WithLabelValues("200", "metrics").Desc(), // Approximate for Describe
 
 		apiStatusCode: prometheus.NewDesc(
 			"hostinger_vps_api_last_status_code",

@@ -97,6 +97,11 @@
             "expr": "hostinger_vps_exporter_up{hostname=~\"$hostname\"}",
             "legendFormat": "UP",
             "refId": "E"
+        },
+        {
+            "expr": "hostinger_vps_api_last_status_code",
+            "legendFormat": "API Status",
+            "refId": "F"
         }
       ],
       "fieldConfig": {
@@ -125,6 +130,14 @@
                 "properties": [
                     { "id": "unit", "value": "none" },
                     { "id": "mappings", "value": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "OK", "color": "green" } } }] },
+                    { "id": "thresholds", "value": { "mode": "absolute", "steps": [] } }
+                ]
+            },
+            {
+                "matcher": { "id": "byFrameRefID", "options": "F" },
+                "properties": [
+                    { "id": "unit", "value": "none" },
+                    { "id": "mappings", "value": [{ "type": "range", "options": { "from": 200, "to": 299, "result": { "text": "OK", "color": "green" } } }, { "type": "range", "options": { "from": 300, "to": 599, "result": { "text": "ERR", "color": "red" } } }] },
                     { "id": "thresholds", "value": { "mode": "absolute", "steps": [] } }
                 ]
             }

@@ -2,7 +2,7 @@ groups:
   - name: hostinger
     rules:
       - alert: HostingerVpsDown
-        expr: hostinger_vps_exporter_up == 0
+        expr: hostinger_vps_exporter_up{job="hostinger-vps-exporter"} == 0
         for: 5m
         labels:
           severity: critical
@@ -11,7 +11,7 @@ groups:
           description: "Exporter has failed to scrape metrics for 5 minutes."
 
       - alert: HostingerVpsCpuHigh
-        expr: hostinger_vps_cpu_usage_ratio > 0.9
+        expr: hostinger_vps_cpu_usage_ratio{job="hostinger-vps-exporter"} > 0.9
         for: 10m
         labels:
           severity: warning
@@ -20,7 +20,7 @@ groups:
           description: "CPU usage is above 90% for 10 minutes."
 
       - alert: HostingerVpsMemoryHigh
-        expr: hostinger_vps_memory_used_bytes / hostinger_vps_memory_total_bytes > 0.9
+        expr: hostinger_vps_memory_used_bytes{job="hostinger-vps-exporter"} / hostinger_vps_memory_total_bytes{job="hostinger-vps-exporter"} > 0.9
         for: 10m
         labels:
           severity: warning
@@ -29,10 +29,19 @@ groups:
           description: "Memory usage is above 90% for 10 minutes."
 
       - alert: HostingerVpsDiskHigh
-        expr: hostinger_vps_disk_used_bytes / hostinger_vps_disk_total_bytes > 0.85
+        expr: hostinger_vps_disk_used_bytes{job="hostinger-vps-exporter"} / hostinger_vps_disk_total_bytes{job="hostinger-vps-exporter"} > 0.85
         for: 15m
         labels:
           severity: warning
         annotations:
           summary: "High Disk usage on {{ $labels.hostname }}"
           description: "Disk usage is above 85%."
+
+      - alert: HostingerApiDegraded
+        expr: increase(hostinger_vps_api_requests_total{job="hostinger-vps-exporter", status_code!="200"}[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Hostinger API errors detected (instance {{ $labels.instance }})"
+          description: "The exporter is receiving non-200 responses from the Hostinger API."

@@ -89,21 +89,72 @@ All metrics are prefixed with `hostinger_vps_`.
 | `network_transmit_bytes` | Gauge | Network bytes transmitted (in last window). |
 | `uptime_seconds` | Gauge | Uptime in seconds. |
 
-## Alerting
+## Production Usage
 
-A sample alert configuration is provided in [`alerts/hostinger_rules.yml`](alerts/hostinger_rules.yml). It includes rules for:
-- `HostingerVPSDown`: Exporter failed to fetch metrics.
-- `HostingerVPSHighCPU`: CPU usage > 90% for 15m.
-- `HostingerVPSHighMemory`: Memory usage > 90% for 15m.
-- `HostingerVPSHighDisk`: Disk usage > 90% for 1h.
+### Prometheus Configuration
 
-## Security
+Add this job to your `prometheus.yml`:
 
-This exporter requires an API token. **Do not commit your `.env` file.**
-The exporter is read-only and does not modify your VPS state.
+```yaml
+scrape_configs:
+  - job_name: 'hostinger-vps-exporter'
+    static_configs:
+      - targets: ['localhost:9100'] # Replace with your exporter address
+    scrape_interval: 15s
+```
+
+### Alerting Rules
+
+A standard set of alert rules is provided in [`alerts/hostinger_rules.yml`](alerts/hostinger_rules.yml).
+These rules cover:
+- Exporter Down (5m)
+- High CPU (>90%)
+- High Memory (>90%)
+- High Disk Usage (>85%)
+- API Degradation (non-200 responses)
+
+Add them to your Prometheus config:
+
+```yaml
+rule_files:
+  - "alerts/hostinger_rules.yml"
+```
+
+### Docker
+
+Build and run with the included Dockerfile:
+
+```bash
+docker build -t hostinger-vps-exporter .
+docker run -d \
+  -p 9100:9100 \
+  -e HOSTINGER_API_TOKEN="your-api-token" \
+  -e HOSTINGER_VM_ID="your-vps-id" \
+  hostinger-vps-exporter
+```
 
 ## Dashboard
 
-Import `grafana/dashboards/hostinger-vps-overview.json` into Grafana to get a pre-configured overview.
+Import `grafana/dashboards/hostinger-vps-overview.json` into Grafana to get a pre-configured overview featuring:
+- Resource Usage (CPU/Mem/Disk)
+- Network Throughput (30m avg)
+- Uptime & Status History
+- API Health Monitoring
 
-If you want to install this dashboard via Grafana ID (once published), upload the JSON to [grafana.com/dashboards](https://grafana.com/dashboards) and get a numeric ID.
+## Development
+
+### Running Tests
+
+```bash
+go test -v ./...
+```
+
+The tests use `httptest` to mock the Hostinger API, verifying:
+- Metric extraction and unit scaling
+- Caching behavior and TTL
+- Sample-and-Hold logic for sparse data
+- Error handling
+
+## License
+
+MIT
