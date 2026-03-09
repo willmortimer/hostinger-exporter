@@ -29,7 +29,7 @@ jobs:
 
       # Add QEMU for multi-arch support
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       # Add Buildx for multi-arch support
       - name: Set up Docker Buildx
